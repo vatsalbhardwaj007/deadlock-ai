@@ -1039,12 +1039,16 @@ Executed in this workspace:
 - TypeScript: `npx tsc --noEmit` passed.
 - Production build: `npm run build` passed (Vite 6, 1855 modules).
 - Ruff: `ruff check .` passed (installed `ruff 0.17.8`; configured `E/F/I`, line length 100, script import exception).
-- Real offline/live smoke (no Groq key):
+- Real offline/live smoke:
   - Startup ingestion rebuilt the persisted Chroma collection because legacy metadata lacked index config: 30 chunks, 10 numbered chapters, 12 pages, 384-dim embeddings.
-  - `/api/health`: `ok`, document ready, 30 chunks, `groq_configured=false`.
+  - `/api/health`: `ok`, document ready, 30 chunks; initially `groq_configured=false` before a key was supplied.
   - `/api/document`: 12 pages, 10 chapters, 30 chunks; section keys include `title_page`, `epilogue`, and `chapter:1`–`chapter:10`.
-  - WebSocket handshake succeeded; a Chapter 4 query reached generation and terminated with expected `groq_not_configured` because no API key is configured.
-- No live Groq answer generation was possible: root `.env` and `GROQ_API_KEY` are still absent. `openai/gpt-oss-120b` availability/parameter compatibility remains **[Unverified live]** and should be checked once a key is supplied.
+  - WebSocket handshake succeeded; before a key was supplied a Chapter 4 query terminated with expected `groq_not_configured`.
+- Live Groq verification after key configuration:
+  - The pasted key was initially found in tracked `.env.example`; it was moved to the ignored repository-root `.env` and `.env.example` was restored to the placeholder before any push.
+  - `Settings.groq_configured=true`, model `openai/gpt-oss-120b`.
+  - A live WebSocket Chapter 4 query (`section_filter="chapter:4"`) returned Groq HTTP 200, streamed a complete answer, and emitted Chapter 4/Page 5 citations with `section_filter=chapter:4`.
+  - The restarted local backend reports `/api/health` `groq_configured=true`.
 
 ### 13.3 Added engineering/deployment artifacts
 
@@ -1057,7 +1061,7 @@ Executed in this workspace:
 
 ### 13.4 Remaining non-blocking future work
 
-- Live Groq validation with a real key (and optional model fallback check).
+- Live Groq validation was completed on 2026-12-30 with `openai/gpt-oss-120b`; keep the key only in ignored root `.env` and rotate it if it was ever committed/shared.
 - Authentication/rate limiting, server-side persistent conversations, and richer retrieval evaluation/reranking remain future roadmap items.
 - Consider pinning backend dependency versions or adding a lockfile; current requirements retain compatible version ranges.
 - Actual container image build/deployment was not executed in this environment (Docker was not required for verification).

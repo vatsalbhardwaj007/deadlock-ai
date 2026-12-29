@@ -4,6 +4,41 @@
 
 DEADLOCK AI is a full-stack Retrieval-Augmented Generation (RAG) chatbot that answers questions grounded exclusively in *The Digital Deadlock* (`the-digital-deadlock.pdf`). Answers stream in real time over WebSockets using **Groq**, **Sentence Transformers (`all-MiniLM-L6-v2`)**, **ChromaDB**, and **PyMuPDF**, with chapter/page citations.
 
+## Quick start
+
+1. Create the root environment file and add your Groq key:
+
+```bash
+# Windows PowerShell
+Copy-Item .env.example .env
+# macOS/Linux
+# cp .env.example .env
+# Then edit .env and set GROQ_API_KEY=...
+```
+
+> Important: put the real key in **`.env`** at the repository root. Do **not** put it in `.env.example` — that file is committed and must keep the placeholder value.
+
+2. Install dependencies:
+
+```bash
+python -m venv backend/.venv
+backend/.venv/Scripts/activate        # Windows PowerShell: backend\.venv\Scripts\Activate.ps1
+pip install -r backend/requirements.txt
+npm --prefix frontend install
+```
+
+3. Start the backend and frontend in separate terminals:
+
+```bash
+# Terminal 1 (from backend/)
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# Terminal 2 (from repo root/)
+npm --prefix frontend run dev
+```
+
+4. Open **http://localhost:5173**, ask a question about *The Digital Deadlock*, and watch the answer stream in with citations.
+
 ---
 
 ## 1. Project Overview
@@ -24,7 +59,7 @@ When retrieved excerpts fall below the configurable similarity threshold, DEADLO
 
 - **Grounded RAG Pipeline**: Semantic retrieval over overlapping, chapter-aware chunks with configurable similarity threshold.
 - **Stable Section Filtering**: Every chunk carries a unique `section_key` (`title_page`, `chapter:N`, `epilogue`, etc.) so Title Page and Epilogue are filtered independently rather than colliding on `chapter_number=0`.
-- **Real-Time WebSocket Streaming**: Typed JSON protocol at `/ws/chat` with handshake metadata, token streaming, citations, completion, structured errors, heartbeat ping/pong, guarded reconnection, and backoff.
+- **Real-Time WebSocket Streaming**: Typed JSON protocol at `/ws/chat` with handshake metadata, token streaming, citations, completion, structured errors, heartbeat ping/pong, guarded reconnection, and backoff. Question answering is a RAG pipeline delivered over WebSockets: browser → `/ws/chat` → retriever → ChromaDB → Groq → token events back to the browser.
 - **Interactive Source Attribution**: Expandable citation pills showing chapter/section, page, relevance score, and excerpt. Labels distinguish Title Page and Epilogue.
 - **Chapter Explorer**: Browse all numbered chapters plus Title Page and Epilogue with page numbers, word counts, and previews; filter retrieval to a selected section.
 - **Conversation Management**: Create, switch, clear, and delete conversations persisted in browser `localStorage`, with bounded in-memory server history for follow-ups.
@@ -49,7 +84,7 @@ When retrieved excerpts fall below the configurable similarity threshold, DEADLO
 | **Testing** | Pytest + `pytest-asyncio` + FastAPI TestClient; Vitest + React Testing Library + jsdom |
 | **Tooling** | Ruff, GitHub Actions, Docker / docker-compose |
 
-> **Model note:** The default is `openai/gpt-oss-120b`. It is configurable through `GROQ_MODEL`; `openai/gpt-oss-20b` is a lower-latency alternative. Model availability depends on your Groq account/tier. Live Groq generation is not exercised by automated tests and requires a valid `GROQ_API_KEY` in `.env`.
+> **Model note:** The default is `openai/gpt-oss-120b`. It is configurable through `GROQ_MODEL`; `openai/gpt-oss-20b` is a lower-latency alternative. Model availability depends on your Groq account/tier. Automated tests mock Groq; live manual verification on 2026-12-30 returned Groq HTTP 200 and completed a Chapter 4 WebSocket query with citations using the default model.
 
 ---
 
@@ -114,6 +149,8 @@ Key separation:
 ## 6. WebSocket Communication
 
 Endpoint: `ws://localhost:8000/ws/chat` (proxied by Vite in development; nginx in Docker).
+
+**Yes — question answering is a RAG pipeline streamed over WebSockets.** The browser sends the question to `/ws/chat`; the backend embeds it, retrieves matching PDF chunks from ChromaDB, applies the similarity threshold and optional section filter, builds a grounded prompt, streams Groq tokens back as `token` events, then sends `sources` and `complete` events with citations.
 
 ### Client → Server
 ```json
@@ -334,7 +371,7 @@ Current baseline: **39 backend tests**, **19 frontend tests**, Ruff clean, TypeS
 
 ## 15. Troubleshooting
 
-- **`groq_not_configured`**: `.env` is missing or `GROQ_API_KEY` is still the placeholder. Restart the backend after editing `.env`.
+- **`groq_not_configured`**: `.env` is missing or `GROQ_API_KEY` is still the placeholder. Restart the backend after editing `.env`. If you pasted the key into `.env.example`, move it to root `.env` and restore the placeholder in `.env.example` — never commit a real key. The backend settings class only loads the repository-root `.env`.
 - **`document_not_ready` / empty index**: Ensure the PDF exists at `PDF_PATH` and run ingestion (`python backend/scripts/ingest.py --rebuild`).
 - **Embedding model download fails**: The first run may download `all-MiniLM-L6-v2` from Hugging Face. Pre-cache it or use `EMBEDDING_MODEL` with a locally available model.
 - **WebSocket disconnected**: Confirm backend health at `/api/health`; in Docker, ensure nginx proxies `/ws/` with upgrade headers.
